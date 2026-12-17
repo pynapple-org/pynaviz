@@ -143,7 +143,9 @@ exclude = [
 # Add the `line-too-long` rule to the enforced rule set. By default, Ruff omits rules that
 # overlap with the use of a formatter, like Black, but we can override this behavior by
 # explicitly adding the rule.
-extend-select = ["F", "W", "B", "I"]
+# Use an explicit `select` (ruff's pre-0.16 defaults E4/E7/E9/F plus extras) rather than
+# `extend-select`: ruff >= 0.16 enabled a much larger default rule set.
+select = ["E4", "E7", "E9", "F", "W", "B", "I"]
 ignore = ["E731"]
 
 [tool.ruff.lint.pydocstyle]
