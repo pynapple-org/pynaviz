@@ -84,8 +84,7 @@ docs = [
     "pyside6",
     "imageio",
     "ONE-api",
-    "tables",
-    "pyqt6"
+    "tables"
     # "sphinx-excec-code"
 ]
 

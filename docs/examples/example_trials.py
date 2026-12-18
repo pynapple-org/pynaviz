@@ -8,16 +8,16 @@ import imageio
 import numpy as np
 import pynapple as nap
 import requests, os
-from PyQt6.QtGui import QAction
+from PySide6.QtGui import QAction
 from one.api import ONE
 
 import pynaviz as viz
-from PyQt6.QtCore import QTimer, Qt, QPoint
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QDockWidget, QMenu, QDialog
+from PySide6.QtCore import QTimer, Qt, QPoint
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDockWidget, QMenu, QDialog
 from pynaviz.qt.mainwindow import MainWindow
 from matplotlib.pyplot import *
-from PIL import ImageGrab, Image
+from PIL import Image
 from utils import grab_window, click_on_item, add_dock_widget, move_and_resize_dock, save_gif
 
 
