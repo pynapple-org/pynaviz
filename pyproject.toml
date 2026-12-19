@@ -85,7 +85,9 @@ docs = [
     "sphinx-autobuild",
     "sphinx-contributors",
     "pyside6",
-    "imageio"
+    "imageio",
+    "ONE-api",
+    "tables"
     # "sphinx-excec-code"
 ]
 

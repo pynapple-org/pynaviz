@@ -46,7 +46,7 @@ v.show()
 ```
 
 
-## Video display with pyqt6
+## Video display with Qt
 
 ```python
 import pynaviz as viz
