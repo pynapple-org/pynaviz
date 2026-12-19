@@ -17,6 +17,9 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+# Fixed seed: reference screenshots and tests are generated in separate processes.
+RNG_SEED = 0
+
 
 def fill_background(img_path: str, background_color=(255, 255, 255)):
     img = Image.open(img_path).convert("RGBA")
@@ -164,7 +167,7 @@ class TsdFrameConfig(BaseConfig):
     metadata = {
         "group": [0, 0, 1, 0, 1],
         "channel": [1, 3, 0, 2, 4],
-        "random": np.random.randn(5),
+        "random": np.random.default_rng(RNG_SEED).standard_normal(5),
     }
     parameters = [
         (None, {}),
@@ -232,7 +235,7 @@ class TsGroupConfig(BaseConfig):
     metadata = {
         "group": [0, 0, 1, 0, 1, 0, 0, 1, 0, 1],
         "channel": [1, 3, 0, 2, 4, 5, 6, 7, 8, 9],
-        "random": np.random.randn(10),
+        "random": np.random.default_rng(RNG_SEED).standard_normal(10),
     }
     parameters = [
         (None, {}),
@@ -245,9 +248,10 @@ class TsGroupConfig(BaseConfig):
     ]
     @staticmethod
     def get_data():
+        rng = np.random.default_rng(RNG_SEED)
         return nap.TsGroup({
             i: nap.Ts(
-                t=np.sort(np.random.uniform(0, 100, 100 * (i + 1)))
+                t=np.sort(rng.uniform(0, 100, 100 * (i + 1)))
             ) for i in range(10)},
             metadata=TsGroupConfig.metadata)
 
@@ -270,7 +274,7 @@ class TsdTensorConfig(BaseConfig):
         ("superpose_points", {"tsdframe":
             nap.TsdFrame(
                 t=np.arange(3),
-                d=np.random.uniform(0, 50, size=(3, 8)),
+                d=np.random.default_rng(RNG_SEED).uniform(0, 50, size=(3, 8)),
                 )
             }
         ),
