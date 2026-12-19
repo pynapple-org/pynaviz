@@ -29,6 +29,8 @@ def test_plot_tsd_init(dummy_tsd):
 )
 def test_plot_tsd_action(dummy_tsd, func, kwargs):
     v = viz.PlotTsd(dummy_tsd)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs):
@@ -41,7 +43,7 @@ def test_plot_tsd_action(dummy_tsd, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()
 
 def test_plot_tsd_actions(dummy_tsd):

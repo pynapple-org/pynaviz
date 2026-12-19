@@ -55,8 +55,12 @@ def main():
         config.TsdTensorConfig(DEFAULT_SCREENSHOT_PATH),
         config.VideoHandlerConfig(DEFAULT_SCREENSHOT_PATH),
     ]:
+        name = type(conf_cls).__name__
+        print(f"{name}: screenshots", flush=True)
         conf_cls.run_all(fill=True)
+        print(f"{name}: visuals", flush=True)
         conf_cls.write_simple_visuals(MARKDOWN_PATH)
+    print("done", flush=True)
 
     # # Combining all gifs into one file
     # gifs_path = BASE_DIR / "examples/"

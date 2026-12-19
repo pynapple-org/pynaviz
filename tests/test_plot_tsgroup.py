@@ -27,6 +27,8 @@ def test_plot_tsgroup_init(dummy_tsgroup):
 )
 def test_plot_tsgroup_action(dummy_tsgroup, func, kwargs):
     v = viz.PlotTsGroup(dummy_tsgroup)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs):
@@ -39,5 +41,5 @@ def test_plot_tsgroup_action(dummy_tsgroup, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()
