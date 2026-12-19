@@ -37,7 +37,7 @@ pynaviz = "pynaviz.cli:main"
 # Configure package discovery for setuptools
 [tool.setuptools.packages.find]
 where = ["src"]             # The directory where package modules are located
-include = ["pynaviz"]       # The specific package(s) to include in the distribution
+include = ["pynaviz*"]      # The package and its subpackages
 
 [tool.setuptools_scm]
 version_scheme = 'no-guess-dev'

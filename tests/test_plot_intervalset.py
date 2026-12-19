@@ -30,6 +30,8 @@ def test_plot_iset_init(dummy_intervalset):
 )
 def test_plot_intervalset_action(dummy_intervalset, func, kwargs):
     v = viz.PlotIntervalSet(dummy_intervalset)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs, strict=False):
@@ -42,5 +44,5 @@ def test_plot_intervalset_action(dummy_intervalset, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()

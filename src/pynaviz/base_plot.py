@@ -274,6 +274,8 @@ class _BasePlot(IntervalSetInterface):
             look up overlays by name.
         """
         if "manager" in state:
+            # a replayed color_by is skipped or deferred while the color maps are computed
+            self.color_mapping_thread.wait_until_done()
             index = self._manager.index
             self._manager = self._manager.from_state(self, state=state["manager"], index=index)
         if "interval_sets" in state:

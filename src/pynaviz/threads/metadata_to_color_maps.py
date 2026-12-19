@@ -168,41 +168,31 @@ class MetadataMappingThread:
         self.worker.shutdown(wait=False)
 
     def _compute_mapping(self):
-        if self._meta is None:
-            return
-
-        for col in self._meta.columns:
-            if self._stop_event.is_set():
+        # colormap_ready must always be set, or color_by retries forever
+        try:
+            if self._meta is None:
                 return
-            values = self._meta[col]
+            for col in self._meta.columns:
+                if self._stop_event.is_set():
+                    return
+                values = self._meta[col]
 
-            # try to see if it is an rgb or other pygfx supported format
-            if values.ndim != 1 and is_mappable_color(values):
-                with self.map_lock:
-                    self.color_maps[col] = map_color_array
-            #  string subtype or object array containing strings
-            elif np.issubdtype(values.dtype, np.str_) or all(
-                isinstance(v, str) for v in values
-            ):
-                if is_mappable_color(values):
-                    with self.map_lock:
-                        self.color_maps[col] = map_color_array
+                # try to see if it is an rgb or other pygfx supported format
+                if values.ndim != 1 and is_mappable_color(values):
+                    mapping = map_color_array
+                # strings (pandas check also handles StringDtype)
+                elif pd.api.types.is_string_dtype(values) or all(isinstance(v, str) for v in values):
+                    mapping = map_color_array if is_mappable_color(values) else map_non_color_string_array
+                # numbers
+                elif pd.api.types.is_numeric_dtype(values) or all(isinstance(v, Number) for v in values):
+                    mapping = map_numeric_arrays
+                # any other pygfx supported format
+                elif is_mappable_color(values) and all(is_hashable(v) for v in values):
+                    mapping = map_color_array
                 else:
-                    with self.map_lock:
-                        self.color_maps[col] = map_non_color_string_array
-            # array of numbers or object array of numbers
-            elif np.issubdtype(values.dtype, np.number) or all(
-                isinstance(v, Number) for v in values
-            ):
+                    mapping = None
                 with self.map_lock:
-                    self.color_maps[col] = map_numeric_arrays
-            # try any other pygfx supported format
-            elif is_mappable_color(values) and all(is_hashable(v) for v in values):
-                with self.map_lock:
-                    self.color_maps[col] = map_color_array
-            # array of objects
-            else:
-                with self.map_lock:
-                    self.color_maps[col] = None
-
-        self.colormap_ready.set()
+                    self.color_maps[col] = mapping
+        finally:
+            if not self._stop_event.is_set():
+                self.colormap_ready.set()

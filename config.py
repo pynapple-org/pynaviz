@@ -17,6 +17,9 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+# Fixed seed: reference screenshots and tests are generated in separate processes.
+RNG_SEED = 0
+
 
 def fill_background(img_path: str, background_color=(255, 255, 255)):
     img = Image.open(img_path).convert("RGBA")
@@ -46,14 +49,18 @@ class BaseConfig:
         """
         Construct a safe filename based on function name and kwargs.
         """
+        def fmt(v):
+            # key events differ only by key, so include it to keep names unique
+            return f"key_{v.key}" if isinstance(v, SimpleNamespace) else type(v)
+
         basename = cls.__name__.removesuffix("Config").lower()
         raw = f"test_plot_{basename}"
         if name is not None and len(name):
             if isinstance(name, (list, tuple)):
                 for n, kw in zip(name, kwargs):
-                    raw += "_" + n + "_" + "_".join(f"{k}={type(v)}" for k, v in kw.items())
+                    raw += "_" + n + "_" + "_".join(f"{k}={fmt(v)}" for k, v in kw.items())
             else:
-                raw += "_" + name + "_" + "_".join(f"{k}={type(v)}" for k, v in kwargs.items())
+                raw += "_" + name + "_" + "_".join(f"{k}={fmt(v)}" for k, v in kwargs.items())
         safe = re.sub(r"[^\w\-_=\.]", "_", raw)
 
         # If too long hash the tail for uniqueness
@@ -83,10 +90,13 @@ class BaseConfig:
         data = self.get_data()
         object_name = data.__class__.__name__
         for name, kwargs in self.parameters:
+            print(f"  {self._build_filename(name, kwargs)}", flush=True)
             if object_name == "VideoHandler":
                 viewer = viz.PlotVideo(data)
             else:
                 viewer = getattr(viz, f"Plot{object_name}")(data)
+            # color_by is skipped or deferred while the color maps are computed
+            viewer.color_mapping_thread.wait_until_done()
 
             if name is not None:
                 if isinstance(name, (list, tuple)):
@@ -105,7 +115,8 @@ class BaseConfig:
     def write_simple_visuals(self, path):
         """
         """
-        obj_repr = self.get_data().__repr__()
+        # drop the memory address so the generated page is stable
+        obj_repr = re.sub(r" at 0x[0-9a-fA-F]+", " ...", self.get_data().__repr__())
         obj_name = self.get_data().__class__.__name__
         header = textwrap.dedent(f"""\
 # {obj_name}
@@ -164,7 +175,7 @@ class TsdFrameConfig(BaseConfig):
     metadata = {
         "group": [0, 0, 1, 0, 1],
         "channel": [1, 3, 0, 2, 4],
-        "random": np.random.randn(5),
+        "random": np.random.default_rng(RNG_SEED).standard_normal(5),
     }
     parameters = [
         (None, {}),
@@ -232,7 +243,7 @@ class TsGroupConfig(BaseConfig):
     metadata = {
         "group": [0, 0, 1, 0, 1, 0, 0, 1, 0, 1],
         "channel": [1, 3, 0, 2, 4, 5, 6, 7, 8, 9],
-        "random": np.random.randn(10),
+        "random": np.random.default_rng(RNG_SEED).standard_normal(10),
     }
     parameters = [
         (None, {}),
@@ -245,9 +256,10 @@ class TsGroupConfig(BaseConfig):
     ]
     @staticmethod
     def get_data():
+        rng = np.random.default_rng(RNG_SEED)
         return nap.TsGroup({
             i: nap.Ts(
-                t=np.sort(np.random.uniform(0, 100, 100 * (i + 1)))
+                t=np.sort(rng.uniform(0, 100, 100 * (i + 1)))
             ) for i in range(10)},
             metadata=TsGroupConfig.metadata)
 
@@ -270,7 +282,7 @@ class TsdTensorConfig(BaseConfig):
         ("superpose_points", {"tsdframe":
             nap.TsdFrame(
                 t=np.arange(3),
-                d=np.random.uniform(0, 50, size=(3, 8)),
+                d=np.random.default_rng(RNG_SEED).uniform(0, 50, size=(3, 8)),
                 )
             }
         ),

@@ -97,6 +97,9 @@ def apply_action(
             action_kwargs = {}
         if hasattr(widget.plot, action_type):
             # group_by, sort_by, color_by, add_interval_sets, plot_x_vs_y are actions of _BasePlot
+            if action_type == "color_by":
+                # color_by is skipped or deferred while the color maps are computed
+                widget.plot.color_mapping_thread.wait_until_done()
             action = getattr(widget.plot, action_type)
             action(**action_kwargs)
         elif hasattr(widget, action_type):
