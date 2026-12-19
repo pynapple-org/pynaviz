@@ -30,6 +30,8 @@ def test_plot_iset_init(dummy_intervalset):
 )
 def test_plot_intervalset_action(dummy_intervalset, func, kwargs):
     v = viz.PlotIntervalSet(dummy_intervalset)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs):

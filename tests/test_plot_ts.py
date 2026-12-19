@@ -29,6 +29,8 @@ def test_plot_ts_init(dummy_ts):
 )
 def test_plot_ts_action(dummy_ts, func, kwargs):
     v = viz.PlotTs(dummy_ts)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs):

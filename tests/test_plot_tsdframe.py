@@ -126,6 +126,8 @@ def test_plot_tsdframe_min_max(tmp_path, dummy_tsdframe):
 )
 def test_plot_tsdframe_action(dummy_tsdframe, func, kwargs):
     v = viz.PlotTsdFrame(dummy_tsdframe)
+    # color_by is skipped or deferred while the color maps are computed
+    v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
             for n, k in zip(func, kwargs):

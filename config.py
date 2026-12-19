@@ -94,6 +94,8 @@ class BaseConfig:
                 viewer = viz.PlotVideo(data)
             else:
                 viewer = getattr(viz, f"Plot{object_name}")(data)
+            # color_by is skipped or deferred while the color maps are computed
+            viewer.color_mapping_thread.wait_until_done()
 
             if name is not None:
                 if isinstance(name, (list, tuple)):

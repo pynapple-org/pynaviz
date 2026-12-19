@@ -44,7 +44,7 @@ jobs:
         run: |
           python -c "import sys, av, pandas; print(sys.version, 'av', av.__version__, 'pandas', pandas.__version__)"
           # On hang: SIGUSR1 to the process group dumps stacks (incl. video worker), then kill.
-          timeout -s USR1 -k 2m 20m python docs/generate_doc.py
+          timeout -s USR1 -k 2m 20m python -u docs/generate_doc.py
       - name: Sphinx build
         run: |          
           sphinx-build docs _build
