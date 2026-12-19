@@ -5,10 +5,10 @@ and visualize it using the widgets provided by [`pynaviz`](https://github.com/py
 
 ## Prerequisites
 
-To display Qt Widget, make sure PyQt6 is installed along with pynaviz 
+To display Qt Widget, make sure PySide6 is installed along with pynaviz 
 
 ```bash
-pip install pynaviz[pyqt6]
+pip install pynaviz[qt]
 ```
 
 ## TsdWidget

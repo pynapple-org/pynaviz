@@ -8,16 +8,16 @@ import imageio
 import numpy as np
 import pynapple as nap
 import requests, os
-from PyQt6.QtGui import QAction
+from PySide6.QtGui import QAction, QImage
 from one.api import ONE
 
 import pynaviz as viz
-from PyQt6.QtCore import QTimer, Qt, QPoint
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QDockWidget, QMenu, QDialog
+from PySide6.QtCore import QTimer, Qt, QPoint
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDockWidget, QMenu, QDialog
 from pynaviz.qt.mainwindow import MainWindow
 from matplotlib.pyplot import *
-from PIL import ImageGrab, Image
+from PIL import Image
 
 
 def get_action_by_object_name(menu: QMenu, name: str) -> QAction | None:
@@ -27,12 +27,11 @@ def get_action_by_object_name(menu: QMenu, name: str) -> QAction | None:
     return None
 
 def grab_window(win):
-    """Capture the visible pixels of the Qt window and return a PIL image."""
-    rect = win.frameGeometry()
-    top_left = rect.topLeft()
-    x, y, w, h = top_left.x(), top_left.y(), rect.width(), rect.height()
-    bbox = (x, y, x + w, y + h)
-    return ImageGrab.grab(bbox=bbox)
+    """Render the Qt window offscreen and return a PIL image."""
+    img = win.grab().toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+    w, h = img.width(), img.height()
+    arr = np.frombuffer(img.bits(), dtype=np.uint8).reshape(h, w, 4)
+    return Image.fromarray(arr, "RGBA").convert("RGB")
 
 def click_on_item(list_widget, item_number, win, app, frames, durations):
     item = list_widget.item(item_number)

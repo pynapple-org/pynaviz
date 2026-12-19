@@ -32,7 +32,7 @@ Qt allows to embed pygfx canvas in a single windows.
 ```python
 import numpy as np
 import pynapple as nap
-from PyQt6.QtWidgets import QApplication, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 import pynaviz as viz
 from pynaviz.controller_group import ControllerGroup
 
