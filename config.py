@@ -49,14 +49,18 @@ class BaseConfig:
         """
         Construct a safe filename based on function name and kwargs.
         """
+        def fmt(v):
+            # key events differ only by key, so include it to keep names unique
+            return f"key_{v.key}" if isinstance(v, SimpleNamespace) else type(v)
+
         basename = cls.__name__.removesuffix("Config").lower()
         raw = f"test_plot_{basename}"
         if name is not None and len(name):
             if isinstance(name, (list, tuple)):
                 for n, kw in zip(name, kwargs):
-                    raw += "_" + n + "_" + "_".join(f"{k}={type(v)}" for k, v in kw.items())
+                    raw += "_" + n + "_" + "_".join(f"{k}={fmt(v)}" for k, v in kw.items())
             else:
-                raw += "_" + name + "_" + "_".join(f"{k}={type(v)}" for k, v in kwargs.items())
+                raw += "_" + name + "_" + "_".join(f"{k}={fmt(v)}" for k, v in kwargs.items())
         safe = re.sub(r"[^\w\-_=\.]", "_", raw)
 
         # If too long hash the tail for uniqueness
