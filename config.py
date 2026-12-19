@@ -90,6 +90,7 @@ class BaseConfig:
         data = self.get_data()
         object_name = data.__class__.__name__
         for name, kwargs in self.parameters:
+            print(f"  {self._build_filename(name, kwargs)}", flush=True)
             if object_name == "VideoHandler":
                 viewer = viz.PlotVideo(data)
             else:
