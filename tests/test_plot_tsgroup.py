@@ -39,5 +39,5 @@ def test_plot_tsgroup_action(dummy_tsgroup, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()

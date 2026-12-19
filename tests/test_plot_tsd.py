@@ -41,7 +41,7 @@ def test_plot_tsd_action(dummy_tsd, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()
 
 def test_plot_tsd_actions(dummy_tsd):

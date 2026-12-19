@@ -138,7 +138,7 @@ def test_plot_tsdframe_action(dummy_tsdframe, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()
 
 

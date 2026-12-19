@@ -41,7 +41,7 @@ def test_plot_ts_action(dummy_ts, func, kwargs):
     image = Image.open(
         pathlib.Path(__file__).parent / "screenshots" / filename
     ).convert("RGBA")
-    np.allclose(np.array(image), image_data)
+    assert np.allclose(np.array(image), image_data)
     v.close()
 
 def test_plot_ts_actions(dummy_ts):
