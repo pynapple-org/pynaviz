@@ -7,14 +7,8 @@ import os
 # Force offscreen rendering for headless environments (e.g., CI servers)
 os.environ["WGPU_FORCE_OFFSCREEN"] = "1"
 
-import faulthandler
 import pathlib
-import signal
 import sys
-
-# Dump all thread stacks on SIGUSR1 (inherited by forked workers), to debug hangs.
-if hasattr(signal, "SIGUSR1"):
-    faulthandler.register(signal.SIGUSR1, all_threads=True)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import config

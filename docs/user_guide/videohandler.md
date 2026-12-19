@@ -7,7 +7,7 @@ import pynaviz as viz
 print(videohandler)
 ```
 ```
-<pynaviz.audiovideo.video_handling.VideoHandler object at 0x1209a3910>
+<pynaviz.audiovideo.video_handling.VideoHandler object ...>
 ```
 
 ---

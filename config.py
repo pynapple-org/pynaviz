@@ -115,7 +115,8 @@ class BaseConfig:
     def write_simple_visuals(self, path):
         """
         """
-        obj_repr = self.get_data().__repr__()
+        # drop the memory address so the generated page is stable
+        obj_repr = re.sub(r" at 0x[0-9a-fA-F]+", " ...", self.get_data().__repr__())
         obj_name = self.get_data().__class__.__name__
         header = textwrap.dedent(f"""\
 # {obj_name}
