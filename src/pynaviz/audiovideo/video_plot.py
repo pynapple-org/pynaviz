@@ -326,7 +326,7 @@ class PlotVideo(PlotBaseVideoTensor):
             any seek or decode. Larger values improve responsiveness during scrubbing
             at the cost of additional memory.
         stream_index : int, default=0
-            Index of the stream to read in the video file.
+            Index of the video stream in the file.
         index : int, optional
             Controller ID index.
         start_worker : bool, optional
@@ -348,10 +348,11 @@ class PlotVideo(PlotBaseVideoTensor):
             data.reopen()
         self._data = data
         video_path = data.file_path
-        super().__init__(data, index=index, parent=parent)
 
-        # Shared memory setup for multiprocessing frame exchange
-        self.shape = self.texture.data.shape
+        # Frame shape as returned by to_ndarray("rgb24"), taken from the stream
+        # metadata so the worker can be forked before the parent decodes anything:
+        # decoder threads alive at fork time can deadlock the child (PyAV >= 17).
+        self.shape = (data.stream.height, data.stream.width, 3)
         self._pending_ui_update_queue = queue.Queue()
         self._stop_threads = threading.Event()
 
@@ -359,8 +360,7 @@ class PlotVideo(PlotBaseVideoTensor):
         self._needs_redraw = threading.Event()
 
         if start_worker:
-            # Queues and events for IPC
-            self._buffer_thread = threading.Thread(target=self._update_buffer_thread, daemon=True)
+            # Shared memory setup for multiprocessing frame exchange
             self.shm_frame = shared_memory.SharedMemory(
                 create=True, size=int(np.prod(self.shape)) * np.float32().nbytes
             )
@@ -373,9 +373,7 @@ class PlotVideo(PlotBaseVideoTensor):
             self.frame_ready = Event()
             self.worker_stop_event = Event()
 
-            self.renderer.add_event_handler(self._move_fast, "key_down")
-
-            # Worker process to read video frames asynchronously
+            # Worker process that decodes video frames asynchronously
             self.worker_lock = MultiProcessLock()
             self._worker = Process(
                 target=video_worker_process,
@@ -394,6 +392,25 @@ class PlotVideo(PlotBaseVideoTensor):
             )
 
             self._worker.start()
+
+        # Decodes the first frame for the texture, so it must come after the fork.
+        try:
+            super().__init__(data, index=index, parent=parent)
+        except Exception:
+            # the worker is non-daemon: stop it, or the process never exits
+            if start_worker:
+                self.worker_stop_event.set()
+            raise
+        if self.texture.data.shape != self.shape:
+            self.close()
+            raise ValueError(
+                f"Decoded frame shape {self.texture.data.shape} does not match "
+                f"the stream shape {self.shape}."
+            )
+
+        if start_worker:
+            self.renderer.add_event_handler(self._move_fast, "key_down")
+            self._buffer_thread = threading.Thread(target=self._update_buffer_thread, daemon=True)
             self._buffer_thread.start()
 
         # Registry and buffer setup
