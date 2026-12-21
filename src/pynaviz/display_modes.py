@@ -45,9 +45,7 @@ class LinesMode:
             if window_size < 1:
                 window_size = 1.0
 
-        self.stream = TsdFrameStreaming(
-            data, callback=self.flush, window_size=window_size
-        )
+        self.stream = TsdFrameStreaming(data, callback=self.flush, window_size=window_size)
 
         # Shared positions buffer: (max_n+1)*n_channels rows, NaN-separated per channel
         self.buffer = np.full(
@@ -61,6 +59,7 @@ class LinesMode:
                 len(self.buffer) - self.stream._max_n + 1,
                 self.stream._max_n + 1,
             ),
+            strict=False,
         ):
             self._buffer_slices[c] = slice(s, s + self.stream._max_n)
 
@@ -170,7 +169,7 @@ class LinesMode:
     def color_by(self, cmap_name, metadata_name, vmin, vmax, map_to_colors, values):
         """Apply per-channel vertex colors from a metadata field."""
         map_kwargs = trim_kwargs(
-            map_to_colors, dict(cmap=colormaps[cmap_name], vmin=vmin, vmax=vmax)
+            map_to_colors, {"cmap": colormaps[cmap_name], "vmin": vmin, "vmax": vmax}
         )
         if len(values):
             map_color = map_to_colors(values, **map_kwargs)
@@ -232,9 +231,7 @@ class ImageMode:
         self.manager = manager
         self.window_size = np.maximum(max_n / data.rate, 1.0)
 
-        self.stream = TsdFrameStreaming(
-            data, callback=self.flush, window_size=self.window_size
-        )
+        self.stream = TsdFrameStreaming(data, callback=self.flush, window_size=self.window_size)
         # Clamp to max_n: floating-point rounding in _get_slice can yield
         # _max_n = max_n + 1, which would exceed the GPU texture size limit.
         self.stream._max_n = min(self.stream._max_n, max_n)
@@ -276,7 +273,7 @@ class ImageMode:
                 self.buffer[:, :] = raw[:, idx]
                 n_filled = self.stream._max_n
             else:
-                self.buffer[:, :raw.shape[1]] = raw
+                self.buffer[:, : raw.shape[1]] = raw
                 n_filled = raw.shape[1]
             t_start = float(self.data.t[0])
             t_end = float(self.data.t[-1])
@@ -290,7 +287,7 @@ class ImageMode:
                 self.buffer[:, :] = raw_img[:, idx]
                 n_filled = self.stream._max_n
             else:
-                self.buffer[:, :raw_img.shape[1]] = raw_img
+                self.buffer[:, : raw_img.shape[1]] = raw_img
                 n_filled = raw_img.shape[1]
             t_start = float(self.data.t[slice_.start])
             t_end = float(self.data.t[min(slice_.stop, self.data.shape[0]) - 1])
@@ -342,17 +339,14 @@ class ImageMode:
         with only the visible rows otherwise.
         """
         if self.manager.is_sorted or self.manager.is_grouped:
-            offsets = np.array([
-                self.manager.data.loc[c]["offset"] for c in self.data.columns
-            ])
+            offsets = np.array([self.manager.data.loc[c]["offset"] for c in self.data.columns])
             order = np.argsort(offsets)
         else:
             order = np.arange(len(self.data.columns))
 
-        visible_mask = np.array([
-            self.manager.data.loc[self.data.columns[idx]]["visible"]
-            for idx in order
-        ])
+        visible_mask = np.array(
+            [self.manager.data.loc[self.data.columns[idx]]["visible"] for idx in order]
+        )
 
         if visible_mask.all():
             return self.buffer
@@ -374,10 +368,7 @@ class ImageMode:
         if not (self.manager.is_sorted or self.manager.is_grouped):
             return raw
 
-        offsets = np.array([
-            self.manager.data.loc[c]["offset"]
-            for c in self.data.columns
-        ])
+        offsets = np.array([self.manager.data.loc[c]["offset"] for c in self.data.columns])
         order = np.argsort(offsets)
         return raw[order]
 
@@ -412,95 +403,522 @@ class ImageMode:
             self.update_visibility()
 
 
-class XvsYMode:
-    """Scatter/line x-vs-y display mode using a GetController.
+def xvy_visible_range(
+    timestamps: np.ndarray,
+    current_time: float,
+    range_mode: str,
+    window_before: float,
+    window_after: float,
+) -> tuple[int, int]:
+    """Return the visible half-open sample range of an X-vs-Y trajectory.
 
-    Plots one TsdFrame column against another. A red marker tracks the
-    current time point.
-
-    Parameters
-    ----------
-    data : nap.TsdFrame
-        The time series data.
-    manager : PlotTsdFrameManager
-        Manages per-channel metadata.
-    window_size : float, optional
-        Unused (kept for interface consistency).
+    Shared by XvsYMode and MultiXvsYMode.
     """
+    match range_mode:
+        case "full":
+            return 0, len(timestamps)
+        case "history":
+            return 0, int(np.searchsorted(timestamps, current_time, side="right"))
+        case "future":
+            return int(np.searchsorted(timestamps, current_time, side="left")), len(timestamps)
+        case "custom":
+            start = int(np.searchsorted(timestamps, current_time - window_before, side="left"))
+            end = int(np.searchsorted(timestamps, current_time + window_after, side="right"))
+            return start, end
+        case _:
+            raise ValueError(f"Unknown range mode {range_mode!r}.")
+
+
+def xvy_custom_alpha(
+    timestamps: np.ndarray,
+    current_time: float,
+    window_before: float,
+    window_after: float,
+    min_alpha: float,
+) -> np.ndarray:
+    """Return alpha fading from the current time to both window edges.
+
+    Alpha is 1 at the current time and decays exponentially to ``min_alpha``
+    at the window edges. Shared by XvsYMode and MultiXvsYMode.
+    """
+    distance = np.zeros(len(timestamps), dtype="float32")
+    before = timestamps < current_time
+    after = timestamps > current_time
+
+    if window_before > 0:
+        distance[before] = (current_time - timestamps[before]) / window_before
+    else:
+        distance[before] = 1.0
+
+    if window_after > 0:
+        distance[after] = (timestamps[after] - current_time) / window_after
+    else:
+        distance[after] = 1.0
+
+    distance = np.clip(distance, 0.0, 1.0)
+    decay = -np.log(min_alpha)
+    return np.exp(-decay * distance).astype("float32")
+
+
+class XvsYMode:
+    """Display one TsdFrame column against another."""
 
     controller_key = "get"
+    VALID_STYLES = ("lines", "scatter")
+    VALID_RANGES = ("full", "history", "future", "custom")
+    MIN_ALPHA = 0.05
 
-    def __init__(self, data, manager, window_size=None, default_color="white"):
+    def __init__(
+        self,
+        data,
+        manager,
+        window_size=None,
+        default_color="white",
+    ):
         self.data = data
         self.manager = manager
         self.window_size = window_size
         self.x_col = None
         self.y_col = None
         self.color = default_color
+        self.style = "lines"
+        self.range_mode = "full"
+        self.window_before = 1.0
+        self.window_after = 1.0
         self.thickness = 1.0
         self.markersize = 10.0
         self._request_draw = None
 
-    def initialize_graphic(self):
-        """Create the line graphic and time-point marker."""
+    def initialize_graphic(self) -> None:
+        """Create the trajectory and current-time marker."""
         xy_values = self.data.loc[[self.x_col, self.y_col]].values.astype("float32")
+
         self.buffer = np.zeros((len(self.data), 3), dtype="float32")
-        self.buffer[:, 0:2] = xy_values
-        self.graphic = gfx.Line(
-            gfx.Geometry(positions=self.buffer),
-            gfx.LineMaterial(thickness=self.thickness, color=self.color),
+        self.buffer[:, :2] = xy_values
+
+        color = gfx.Color(self.color)
+        colors = np.tile(
+            np.array(
+                [color.r, color.g, color.b, color.a],
+                dtype="float32",
+            ),
+            (len(self.buffer), 1),
         )
-        xy = np.array([[0.0, 0.0, 1.0]], dtype="float32")
-        self.time_point = gfx.Points(
-            gfx.Geometry(positions=xy),
-            gfx.PointsMaterial(size=self.markersize, color="red", opacity=1),
+        self._faded_range = None
+
+        geometry = gfx.Geometry(
+            positions=self.buffer,
+            colors=colors,
         )
 
-    def update_parameters(self, x_col, y_col, color=None, thickness=1.0, markersize=10.0):
-        """Set plotting parameters before calling initialize_graphic."""
+        # The custom window fades vertices with per-vertex alpha. With the
+        # default alpha mode, faded segments still write depth and can hide
+        # opaque ones where the trajectory crosses itself, so blend instead.
+        alpha_mode = "blend" if self.range_mode == "custom" else "auto"
+
+        if self.style == "lines":
+            self.graphic = gfx.Line(
+                geometry,
+                gfx.LineMaterial(
+                    thickness=self.thickness,
+                    color_mode="vertex",
+                    alpha_mode=alpha_mode,
+                ),
+            )
+        else:
+            self.graphic = gfx.Points(
+                geometry,
+                gfx.PointsMaterial(
+                    size=self.markersize,
+                    color_mode="vertex",
+                    alpha_mode=alpha_mode,
+                ),
+            )
+
+        self.time_point = gfx.Points(
+            gfx.Geometry(
+                positions=np.array(
+                    [[0.0, 0.0, 1.0]],
+                    dtype="float32",
+                )
+            ),
+            gfx.PointsMaterial(
+                size=self.markersize,
+                color="red",
+                opacity=1,
+            ),
+        )
+
+    @classmethod
+    def validate_parameters(cls, style, range_mode, window_before, window_after) -> None:
+        """Raise ValueError if the display parameters are invalid."""
+        if style not in cls.VALID_STYLES:
+            raise ValueError(f"style must be one of {cls.VALID_STYLES}, got {style!r}.")
+        if range_mode not in cls.VALID_RANGES:
+            raise ValueError(f"range_mode must be one of {cls.VALID_RANGES}, got {range_mode!r}.")
+        if window_before < 0 or window_after < 0:
+            raise ValueError("Window durations must be non-negative.")
+
+    def update_parameters(
+        self,
+        x_col,
+        y_col,
+        color=None,
+        style="lines",
+        range_mode="full",
+        window_before=1.0,
+        window_after=1.0,
+        thickness=1.0,
+        markersize=10.0,
+    ) -> None:
+        """Set the x-vs-y display parameters."""
+        self.validate_parameters(style, range_mode, window_before, window_after)
+
         self.x_col = x_col
         self.y_col = y_col
+
         if color is not None:
             self.color = color
-        self.thickness = thickness
-        self.markersize = markersize
 
-    def get_callbacks(self):
-        """Return the frame-update callback for the GetController."""
+        self.style = style
+        self.range_mode = range_mode
+        self.window_before = float(window_before)
+        self.window_after = float(window_after)
+        self.thickness = float(thickness)
+        self.markersize = float(markersize)
+
+    def get_callbacks(self) -> list:
+        """Return the current-frame callback."""
         return [self._update_buffer]
 
-    def _update_buffer(self, frame_index, event_type=None):
-        """Move the time-point marker to the given frame index."""
-        self.time_point.geometry.positions.data[0, 0:2] = self.graphic.geometry.positions.data[frame_index, 0:2]
+    def _update_buffer(
+        self,
+        frame_index: int,
+        event_type=None,
+    ) -> None:
+        """Update the visible trajectory and current-time marker."""
+        if not len(self.buffer):
+            return
+
+        frame_index = int(np.clip(frame_index, 0, len(self.buffer) - 1))
+        timestamps = np.asarray(self.data.t)
+        current_time = float(timestamps[frame_index])
+
+        start, end = xvy_visible_range(
+            timestamps,
+            current_time,
+            self.range_mode,
+            self.window_before,
+            self.window_after,
+        )
+        self.graphic.geometry.positions.draw_range = (
+            start,
+            max(0, end - start),
+        )
+
+        # Only the custom window fades. Restore alpha over the previously
+        # faded range and write the new one, uploading just those ranges
+        # instead of the whole N x 4 color buffer on every frame.
+        colors_buffer = self.graphic.geometry.colors
+        colors = colors_buffer.data
+        prev = self._faded_range
+        if prev is not None:
+            colors[prev[0] : prev[1], 3] = 1.0
+            colors_buffer.update_range(prev[0], prev[1] - prev[0])
+            self._faded_range = None
+
+        if self.range_mode == "custom" and end > start:
+            colors[start:end, 3] = xvy_custom_alpha(
+                timestamps[start:end],
+                current_time,
+                self.window_before,
+                self.window_after,
+                self.MIN_ALPHA,
+            )
+            colors_buffer.update_range(start, end - start)
+            self._faded_range = (start, end)
+
+        self.time_point.geometry.positions.data[0, :2] = self.buffer[
+            frame_index,
+            :2,
+        ]
         self.time_point.geometry.positions.update_full()
+
         if self._request_draw is not None:
             self._request_draw()
 
-    def get_state(self):
-        """Return all parameters needed to reconstruct this x-vs-y view.
+    def rescale(self, key: str) -> None:
+        """Resize the trajectory and current-time marker."""
+        factor = 1.2 if key == "i" else 1 / 1.2
 
-        Returns
-        -------
-        dict
-            Keys: ``window_size``, ``x_col``, ``y_col``, ``color``,
-            ``thickness``, ``markersize``.
-        """
+        if isinstance(self.graphic, gfx.Line):
+            self.graphic.material.thickness = max(
+                0.1,
+                self.graphic.material.thickness * factor,
+            )
+            self.thickness = self.graphic.material.thickness
+        else:
+            self.graphic.material.size = max(
+                1.0,
+                self.graphic.material.size * factor,
+            )
+
+        self.time_point.material.size = max(
+            1.0,
+            self.time_point.material.size * factor,
+        )
+        self.markersize = self.time_point.material.size
+
+    def get_state(self) -> dict:
+        """Return serializable x-vs-y state."""
         return {
             "window_size": self.window_size,
             "x_col": self.x_col,
             "y_col": self.y_col,
             "color": self.color,
+            "style": self.style,
+            "range_mode": self.range_mode,
+            "window_before": self.window_before,
+            "window_after": self.window_after,
             "thickness": self.thickness,
             "markersize": self.markersize,
         }
 
-    def set_state(self, state):
-        """Restore x-vs-y parameters from a previously saved state.
+    def set_state(self, state: dict) -> None:
+        """Restore x-vs-y parameters."""
+        self.update_parameters(
+            x_col=state["x_col"],
+            y_col=state["y_col"],
+            color=state.get("color", self.color),
+            style=state.get("style", "lines"),
+            range_mode=state.get("range_mode", "full"),
+            window_before=state.get("window_before", 1.0),
+            window_after=state.get("window_after", 1.0),
+            thickness=state.get("thickness", 1.0),
+            markersize=state.get("markersize", 10.0),
+        )
 
-        Parameters
-        ----------
-        state : dict
-            Value produced by :meth:`get_state`.
+
+class MultiXvsYMode:
+    """Display one X-vs-Y trajectory per TsdFrame entry."""
+
+    controller_key = "get"
+    VALID_STYLES = XvsYMode.VALID_STYLES
+    VALID_RANGES = XvsYMode.VALID_RANGES
+    MIN_ALPHA = XvsYMode.MIN_ALPHA
+    VALID_COLOR_MODES = ("single", "assigned")
+
+    def __init__(self, data, manager):
+        self.data = data
+        self.manager = manager
+        self.x_col = None
+        self.y_col = None
+        self.color = "white"
+        self.color_mode = "single"
+        self.style = "lines"
+        self.range_mode = "full"
+        self.window_before = 1.0
+        self.window_after = 1.0
+        self.thickness = 1.0
+        self.markersize = 10.0
+
+        self.graphics = {}
+        self.entry_graphics = {}
+        self.buffers = {}
+        self.timestamps = {}
+        self._draw_ranges = {}
+        self._visible = {}
+
+    def update_parameters(
+        self,
+        x_col,
+        y_col,
+        color="white",
+        color_mode="single",
+        style="lines",
+        range_mode="full",
+        window_before=1.0,
+        window_after=1.0,
+        thickness=1.0,
+        markersize=10.0,
+    ) -> None:
+        """Set the multi-entry X-vs-Y parameters."""
+        XvsYMode.validate_parameters(style, range_mode, window_before, window_after)
+        if color_mode not in self.VALID_COLOR_MODES:
+            raise ValueError(
+                f"color_mode must be one of {self.VALID_COLOR_MODES}, got {color_mode!r}."
+            )
+
+        self.x_col = x_col
+        self.y_col = y_col
+        self.color = color
+        self.color_mode = color_mode
+        self.style = style
+        self.range_mode = range_mode
+        self.window_before = float(window_before)
+        self.window_after = float(window_after)
+        self.thickness = float(thickness)
+        self.markersize = float(markersize)
+
+    def initialize_graphics(
+        self,
+        assigned_colors: dict | None = None,
+    ) -> None:
+        """Create one trajectory per TsGroup entry."""
+        self.graphics = {}
+        self.entry_graphics = {}
+        self.buffers = {}
+        self.timestamps = {}
+
+        assigned_colors = assigned_colors or {}
+        self._refresh_visible()
+
+        # Same as XvsYMode: per-vertex alpha fades the custom window, and
+        # with the default alpha mode faded segments still write depth and
+        # can hide opaque ones where trajectories cross, so blend instead.
+        alpha_mode = "blend" if self.range_mode == "custom" else "auto"
+
+        for key in self.data.keys():
+            entry = self.data[key]
+            columns = list(entry.columns)
+            x_index = columns.index(self.x_col)
+            y_index = columns.index(self.y_col)
+
+            positions = np.zeros((len(entry), 3), dtype="float32")
+            positions[:, 0] = entry.values[:, x_index]
+            positions[:, 1] = entry.values[:, y_index]
+
+            color = self.color
+            if self.color_mode == "assigned":
+                color = assigned_colors.get(key, color)
+
+            rgba = gfx.Color(color)
+            colors = np.tile(
+                np.array(
+                    [rgba.r, rgba.g, rgba.b, rgba.a],
+                    dtype="float32",
+                ),
+                (len(entry), 1),
+            )
+
+            geometry = gfx.Geometry(
+                positions=positions.copy(),
+                colors=colors,
+            )
+
+            if self.style == "lines":
+                trajectory = gfx.Line(
+                    geometry,
+                    gfx.LineMaterial(
+                        thickness=self.thickness,
+                        color_mode="vertex",
+                        alpha_mode=alpha_mode,
+                    ),
+                )
+            else:
+                trajectory = gfx.Points(
+                    geometry,
+                    gfx.PointsMaterial(
+                        size=self.markersize,
+                        color_mode="vertex",
+                        alpha_mode=alpha_mode,
+                    ),
+                )
+
+            trajectory.visible = self._visible[key]
+
+            self.graphics[key] = trajectory
+            self.entry_graphics[key] = [trajectory]
+            self.buffers[key] = positions
+            self.timestamps[key] = np.asarray(entry.t)
+            self._draw_ranges[key] = (0, len(entry))
+
+    def update_time(self, current_time: float) -> None:
+        """Update trajectories for the selected time."""
+        for key, graphic in self.graphics.items():
+            timestamps = self.timestamps[key]
+            visible = self._visible.get(key, True)
+
+            if not len(timestamps) or not visible:
+                graphic.visible = False
+                continue
+
+            graphic.visible = True
+            start, end = xvy_visible_range(
+                timestamps,
+                current_time,
+                self.range_mode,
+                self.window_before,
+                self.window_after,
+            )
+            count = max(0, end - start)
+            draw_range = (start, count)
+
+            if self._draw_ranges.get(key) != draw_range:
+                graphic.geometry.positions.draw_range = draw_range
+                self._draw_ranges[key] = draw_range
+
+            if self.range_mode != "custom" or count == 0:
+                continue
+
+            colors = graphic.geometry.colors.data
+            colors[start:end, 3] = xvy_custom_alpha(
+                timestamps[start:end],
+                current_time,
+                self.window_before,
+                self.window_after,
+                self.MIN_ALPHA,
+            )
+            graphic.geometry.colors.update_range(start, count)
+
+    def get_bounds(self) -> tuple[float, float, float, float]:
+        """Return bounds across all complete trajectories."""
+        positions = []
+
+        for buffer in self.buffers.values():
+            finite = np.isfinite(buffer[:, 0]) & np.isfinite(buffer[:, 1])
+            if finite.any():
+                positions.append(buffer[finite, :2])
+
+        if not positions:
+            return 0.0, 1.0, 0.0, 1.0
+
+        xy = np.concatenate(positions, axis=0)
+        return (
+            float(np.min(xy[:, 0])),
+            float(np.max(xy[:, 0])),
+            float(np.min(xy[:, 1])),
+            float(np.max(xy[:, 1])),
+        )
+
+    def _refresh_visible(self) -> None:
+        """Cache the manager's per-entry visibility.
+
+        update_time runs on every playback frame, so it reads this dict
+        instead of doing a pandas row lookup per entry. Visibility only
+        changes through update_visibility (or a rebuild of the graphics).
         """
-        for k, v in state.items():
-            setattr(self, k, v)
+        self._visible = {
+            key: bool(self.manager.data.loc[key]["visible"]) for key in self.data.keys()
+        }
+
+    def update_visibility(self) -> None:
+        """Apply manager visibility to all trajectories."""
+        self._refresh_visible()
+        for key, graphic in self.graphics.items():
+            graphic.visible = self._visible[key]
+
+    def get_state(self) -> dict:
+        """Return serializable multi-entry X-vs-Y state."""
+        return {
+            "x_col": self.x_col,
+            "y_col": self.y_col,
+            "color": self.color,
+            "color_mode": self.color_mode,
+            "style": self.style,
+            "range_mode": self.range_mode,
+            "window_before": self.window_before,
+            "window_after": self.window_after,
+            "thickness": self.thickness,
+            "markersize": self.markersize,
+        }

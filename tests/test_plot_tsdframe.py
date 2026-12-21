@@ -130,7 +130,7 @@ def test_plot_tsdframe_action(dummy_tsdframe, func, kwargs):
     v.color_mapping_thread.wait_until_done()
     if func is not None:
         if isinstance(func, (list, tuple)):
-            for n, k in zip(func, kwargs):
+            for n, k in zip(func, kwargs, strict=False):
                 getattr(v, n)(**k)
         else:
             getattr(v, func)(**kwargs)
@@ -404,6 +404,28 @@ def test_xvsy_mode_update_parameters(dummy_tsdframe):
     v.close()
 
 
+def test_xvsy_replot_while_in_xvsy_rebuilds_graphic(dummy_tsdframe):
+    v = viz.PlotTsdFrame(dummy_tsdframe)
+    v.plot_x_vs_y(x_col=0, y_col=1, style="lines")
+    mode = v._modes["x_vs_y"]
+    old_graphic = mode.graphic
+    old_time_point = mode.time_point
+
+    v.plot_x_vs_y(x_col=2, y_col=3, style="scatter")
+
+    assert isinstance(mode.graphic, gfx.Points)
+    assert old_graphic not in v.scene.children
+    assert old_time_point not in v.scene.children
+    assert mode.graphic in v.scene.children
+    assert mode.time_point in v.scene.children
+    np.testing.assert_almost_equal(
+        mode.buffer[:, 0], dummy_tsdframe.d[:, 2].astype("float32")
+    )
+    assert v.get_plot_state()["mode_state"]["style"] == "scatter"
+
+    v.close()
+
+
 def test_xvsy_mode_update_buffer(dummy_tsdframe):
     v = viz.PlotTsdFrame(dummy_tsdframe)
     v.plot_x_vs_y(x_col=0, y_col=1)
@@ -604,5 +626,23 @@ def test_toggle_display_mode(dummy_tsdframe):
     assert isinstance(v.graphic, gfx.Line)
     assert not isinstance(v.controller, viz.controller.SpanYLockController)
     assert isinstance(v.controller, viz.controller.SpanController)
+
+    v.close()
+
+
+def test_xvsy_epoch_jump_moves_playhead(dummy_tsdframe):
+    v = viz.PlotTsdFrame(dummy_tsdframe)
+    t = np.asarray(dummy_tsdframe.t)
+    starts = [t[len(t) // 4], t[len(t) // 2]]
+    v.add_interval_sets(nap.IntervalSet(start=starts, end=[s + 1e-3 for s in starts]))
+    v.plot_x_vs_y(x_col=0, y_col=1)
+    v.controller.set_frame(float(t[0]))
+
+    v.jump_to_next_epoch()
+    assert v.controller._current_time == pytest.approx(starts[0])
+    v.jump_to_next_epoch()
+    assert v.controller._current_time == pytest.approx(starts[1])
+    v.jump_to_previous_epoch()
+    assert v.controller._current_time == pytest.approx(starts[0])
 
     v.close()

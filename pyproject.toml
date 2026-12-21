@@ -9,7 +9,7 @@ dynamic = ["version"]
 authors = [{name = "pynaviz authors"}]
 description = "Life made easier."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 keywords = ["neuroscience", "visualization", "pynapple"]
 license = { file = "LICENSE" }
 classifiers = [
@@ -55,7 +55,10 @@ dev = [
     "pytest-cov",                   # Test coverage plugin for pytest
     'matplotlib>=3.7',              # Plotting library
     "nox",
-    "ruff",
+    # Pinned: ruff changes its default rule set between minor releases, so an
+    # unpinned linter turns every new release into a red CI run on untouched
+    # code. Bump deliberately, together with the resulting fixes.
+    "ruff~=0.13.2",
     "isort",
     "click",
     "imageio",
@@ -101,6 +104,10 @@ sigterm = true
 source = ["src/"]
 
 [tool.ruff]
+# Keep local runs in step with the pinned version in [dev]. Without this, a
+# newer ruff on PATH reports hundreds of findings from rule families this
+# project never selected, which looks like a regression but is not one.
+required-version = "~=0.13.2"
 line-length = 99
 
 # Exclude a variety of commonly ignored directories.
@@ -142,10 +149,8 @@ exclude = [
 # Add the `line-too-long` rule to the enforced rule set. By default, Ruff omits rules that
 # overlap with the use of a formatter, like Black, but we can override this behavior by
 # explicitly adding the rule.
-# Use an explicit `select` (ruff's pre-0.16 defaults E4/E7/E9/F plus extras) rather than
-# `extend-select`: ruff >= 0.16 enabled a much larger default rule set.
-select = ["E4", "E7", "E9", "F", "W", "B", "I"]
-ignore = ["E731"]
+extend-select = ["F", "W", "B", "I"]
+ignore = ["E731", "BLE001", "SIM102", "SIM118"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
