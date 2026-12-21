@@ -1,0 +1,6 @@
+pynaviz.base\_plot.PlotTsGroup.plot\_x\_vs\_y
+=============================================
+
+.. currentmodule:: pynaviz.base_plot
+
+.. automethod:: PlotTsGroup.plot_x_vs_y
